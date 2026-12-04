@@ -19,8 +19,8 @@ INPUT_PICKLE = None
 SHOW_PLOTS = True
 PRINT_ERROR_STATS = True
 STATS_DECIMALS = 4
-METHODS = {'column_ot': 'Matrix Matching', 'measure': 'Measure Matching',
-           'pointwise': 'Pointwise Matching', 'climatology': 'Seasonal Climatology'}
+METHODS = {'column_ot': 'Matrix Matching', 'pointwise': 'Pointwise Matching',
+           'climatology': 'Seasonal Climatology'}
 
 
 # Plot settings
@@ -38,28 +38,27 @@ FORECAST_MONTHS = 50
 FORECAST_XLABEL = 'Month (t)'
 GROUND_TRUTH_LABEL = 'Ground Truth'
 GROUND_TRUTH_COLOR = 'black'
-METHOD_COLORS = {'column_ot': 'tab:blue', 'measure': 'tab:orange', 'pointwise': 'tab:green',
-                 'climatology': 'tab:purple'}
+METHOD_COLORS = {'column_ot': 'tab:blue', 'pointwise': 'tab:red',
+                 'climatology': 'tab:green'}
 CLIMATOLOGY_LINESTYLE = '--'
 SST_DATASET = 'sst.oisst.mon.mean.1982.nc'  # Map coordinates and calendar dates.
 LINESTYLE = '-'
 LINEWIDTH = 1.5
 MARKER = '.'
 MARKERSIZE = 3.5
-Y_LIMIT_EXCLUDE_METHODS = ('measure',)  # Still plotted, but excluded from automatic y limits.
 Y_MARGIN_FRACTION = 0.08  # Padding around all displayed curves in each panel.
 Y_LIMITS = (None, None, None, None)  # Set entries to (lower, upper) for fixed limits.
 X_LIMITS = None
 GRID = False
 GRID_ALPHA = 0.25
-LEGEND_COLUMNS = 3
+LEGEND_COLUMNS = 4
 LEGEND_FONT_SIZE = 11
 LEGEND_LOCATION = 'upper center'
 LEGEND_ANCHOR = (0.5, 0.995)  # Figure coordinates; shared legend above the panels.
 LEGEND_FRAME = False
 FORECAST_LAYOUT_PAD = 1.1
 FORECAST_PANEL_PAD = 0.5
-HEATMAP_FIGSIZE = (11, 6.2)
+HEATMAP_FIGSIZE = (11, 3.5)
 HEATMAP_CMAP = 'plasma'
 HEATMAP_VMIN = 0
 HEATMAP_VMAX =1  # None: shared maximum over all maps.
@@ -238,7 +237,7 @@ def main(path=None, show=SHOW_PLOTS):
         if limits is None:
             displayed = np.concatenate([reference[:FORECAST_MONTHS, i]] + [
                 best_forecasts[method][2]['methods'][method]['predicted_coeffs'][:FORECAST_MONTHS, i]
-                for method in METHODS if method not in Y_LIMIT_EXCLUDE_METHODS])
+                for method in METHODS])
             finite = displayed[np.isfinite(displayed)]
             low, high = finite.min(), finite.max()
             padding = Y_MARGIN_FRACTION * max(high-low, 1.0)
@@ -293,7 +292,7 @@ def main(path=None, show=SHOW_PLOTS):
                       f'median={fmt(np.median(finite))}; '
                       f'range=[{fmt(finite.min())}, {fmt(finite.max())}]; n={len(finite)}')
     vmax = HEATMAP_VMAX if HEATMAP_VMAX is not None else max(float(values.max()) for values in maps)
-    fig, axes = plt.subplots(2, 2, figsize=HEATMAP_FIGSIZE, dpi=DPI,
+    fig, axes = plt.subplots(1, len(METHODS), figsize=HEATMAP_FIGSIZE, dpi=DPI,
                              sharex=True, sharey=True, layout='compressed')
     fig.get_layout_engine().set(h_pad=0.14, w_pad=0.12, hspace=0.12, wspace=0.10)
     axes = axes.ravel()
@@ -309,9 +308,8 @@ def main(path=None, show=SHOW_PLOTS):
         ax.set_xticks(HEATMAP_XTICKS)
         ax.set_yticks(HEATMAP_YTICKS)
         ax.tick_params(direction='out', length=3)
-        if panel >= 2:
-            ax.set_xlabel(HEATMAP_XLABEL)
-        if panel % 2 == 0:
+        ax.set_xlabel(HEATMAP_XLABEL)
+        if panel == 0:
             ax.set_ylabel(HEATMAP_YLABEL)
     extend = 'max' if any(float(values.max()) > vmax for values in maps) else 'neither'
     cbar = fig.colorbar(im, ax=axes.tolist(), shrink=COLORBAR_SHRINK, pad=COLORBAR_PAD,
