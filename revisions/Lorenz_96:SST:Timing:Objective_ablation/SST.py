@@ -38,7 +38,6 @@ states = np.array(states)
 ######################
 subset_size = 30
 slope = 0.5  #0.005
-epsilon = 1e-4 #teleportation
 dt = 0.01
 percent = 0.005
 sample_size = 448
@@ -84,12 +83,6 @@ def rollout(net,X):
     for _ in range(nstep):
         X = net(X)*dt + X
     return X
-    
-def invariant_measure(matrix):
-    N = len(matrix)
-    rhs = (-1) * (epsilon/N) * torch.ones(N)
-    rho = torch.linalg.solve(((1 - epsilon) * matrix - torch.eye(N)),rhs)
-    return rho
     
 # Fit the POD mean and basis using only the training transition endpoints.
 states_train = states[:sample_size+1]
@@ -200,7 +193,7 @@ class ColumnOTLoss(torch.autograd.Function):
 # Shared clean reference data for plotting; noisy data/scalers are saved per trial.
 results = {
     "config": {"seeds": TRIAL_SEEDS, "subset_size": subset_size, "slope": slope,
-               "epsilon": epsilon, "dt": dt, "percent": percent,
+               "dt": dt, "percent": percent,
                "sample_size": sample_size, "nstep": nstep, "Nmodes": Nmodes,
                "N_iters": N_iters, "noise_level": NOISE_LEVEL, "torch_threads": torch.get_num_threads()},
     "reference": {"coeffs": coeffs, "test_coeffs": coeffs[sample_size+1:],
@@ -212,7 +205,7 @@ results = {
         "one_step_rmse": "RMSE across test transitions and POD components, using observed source states and unscaled POD coordinates.",
         "sst_mae_map": "Per-pixel time mean absolute error of one autonomous forecast against the POD-reconstructed reference; includes shared initial state.",
         "noise": "Independent Gaussian noise in unscaled POD coordinates; std is noise_level times each clean training mode std. One noisy sequence and scaler shared by all methods within a trial. Test data remain clean.",
-        "initialization": "All three networks use the same seed within each trial; the seed also controls the shared k-means partition."},
+        "initialization": "Both networks use the same seed within each trial; the seed also controls the shared k-means partition."},
     "trials": []}
 
 
@@ -334,88 +327,6 @@ for trial_index, seed in enumerate(TRIAL_SEEDS):
 
     training_started = time.perf_counter()
     torch.manual_seed(seed)
-    net2 = nn.Sequential(
-                nn.Linear(4, 100),
-                nn.Tanh(),
-                nn.Linear(100, 100),
-                nn.Tanh(),
-                nn.Linear(100, 4))
-
-    optimizer2 = optim.Adam(net2.parameters(),lr = 1e-3)
-    net2.train()
-    loss2 = []
-    net2_randpts = randpts.clone()  # safe copy, avoid modifying original tensor
-
-
-    im_true = invariant_measure(U_true)
-    net2_randpts = rollout(net2,net2_randpts)
-    U_net = Ulam(randpts, net2_randpts)
-    im_net = invariant_measure(U_net)
-    initial_L2 =  torch.linalg.norm(im_net - im_true, dtype=torch.float32).item()
-
-    ######## Train measure matching
-    for i in range(N_iters):
-        # Zero gradients for each optimizer
-        optimizer2.zero_grad()
-        net2_randpts = randpts
-        net2_randpts = rollout(net2,net2_randpts)
-    
-        U_net = Ulam(randpts, net2_randpts)
-        im_net = invariant_measure(U_net)
-        L2 =  torch.linalg.norm(im_net - im_true, dtype=torch.float32)
-        if L2.item() <= initial_L2*percent:
-            print(f"Early stopping at iteration {i}, Loss: {L2.item()}")
-            break
-        L2.backward()
-        optimizer2.step()
-        loss2.append(L2.item())
-
-        if i % 500 == 0:
-            print(f'Iteration {i}, Loss(measure): {L2.item()}')
-            if SHOW_PLOTS and i % 2000 == 0:
-                x1 = randpts[0].clone().detach().reshape(1, 4)
-                vals1 = [x1.detach().numpy().flatten()]  # ensure all entries are numpy arrays
-
-                for _ in range(50):
-                    x1 = rollout(net2,x1)
-                    vals1.append(x1.detach().numpy().flatten())  # now all elements are uniform shape/type
-                vals1 = np.array(vals1)
-                fig, ax = plt.subplots(figsize=(10, 2), dpi=300)
-
-                coeff_idx = 0
-                ax.plot(randpts[:50,0], ".-", label="Ground Truth", c="black")
-                ax.plot(vals1[:50,0], ".-", label="Trajectory Simulation")
-             
-                ax.legend(loc="best")
-
-                #axes[-1].set_xlabel("Month(t)")
-
-                plt.tight_layout()
-                plt.show()
-
-        
-     
-        
-     
-        
-    training_seconds2 = time.perf_counter() - training_started
-    with torch.no_grad():
-        final_L2 = torch.linalg.norm(invariant_measure(Ulam(randpts, rollout(net2, randpts))) - im_true).item()
-    trial["methods"]["measure"] = {
-        "initial_loss": initial_L2, "final_loss": final_L2,
-        "loss_threshold": initial_L2*percent,
-        "loss_history": np.asarray(loss2),
-        "loss_curve": np.append(loss2, final_L2),
-        "loss_iterations": np.arange(len(loss2)+1),
-        "optimization_steps": len(loss2),
-        "stopping_reason": "loss_tolerance" if len(loss2) < N_iters else "step_budget",
-        "training_seconds": training_seconds2,
-        "state_dict": {name: value.detach().cpu().numpy().copy()
-                       for name, value in net2.state_dict().items()}}
-    save_results()
-
-    training_started = time.perf_counter()
-    torch.manual_seed(seed)
     net3 = nn.Sequential(
                 nn.Linear(4, 100),
                 nn.Tanh(),
@@ -500,16 +411,6 @@ for trial_index, seed in enumerate(TRIAL_SEEDS):
 
     predicted_coeffs = scaler.inverse_transform(vals1)  
 
-    x2 = torch.tensor(scaler.transform(coeffs[sample_size+1].reshape(1,-1)),dtype = torch.float).clone().detach().reshape(1, 4)
-    vals2 = []
-    for _ in range(len(coeffs)-1-sample_size):
-        vals2.append(x2.detach().numpy().flatten())  # now all elements are uniform shape/type
-        x2 = rollout(net2,x2)
-
-
-    predicted_coeffs2 = scaler.inverse_transform(vals2)  
-
-
     x3 = torch.tensor(scaler.transform(coeffs[sample_size+1].reshape(1,-1)),dtype = torch.float).clone().detach().reshape(1, 4)
     vals3 = []
     for _ in range(len(coeffs)-1-sample_size):
@@ -521,33 +422,28 @@ for trial_index, seed in enumerate(TRIAL_SEEDS):
 
 
     net1coeffs = scaler.inverse_transform(rollout(net1,torch.tensor(scaler.transform(coeffs[sample_size:]),dtype = torch.float)).detach().numpy())
-    net2coeffs = scaler.inverse_transform(rollout(net2,torch.tensor(scaler.transform(coeffs[sample_size:]),dtype = torch.float)).detach().numpy())
     net3coeffs = scaler.inverse_transform(rollout(net3,torch.tensor(scaler.transform(coeffs[sample_size:]),dtype = torch.float)).detach().numpy())
 
 
     a, b = np.ones((len(coeffs)-sample_size-1,)) / (len(coeffs)-sample_size-1), np.ones((len(coeffs)-sample_size-1,)) / (len(coeffs)-sample_size-1)
-    M1, M2 = ot.dist(coeffs[sample_size+1:], predicted_coeffs),ot.dist(coeffs[sample_size+1:], predicted_coeffs2)##
+    M1 = ot.dist(coeffs[sample_size+1:], predicted_coeffs)
     _,G01 = ot.emd(a, b, M1,log = True)
-    _,G02 = ot.emd(a, b, M2,log = True)
     M3 = ot.dist(coeffs[sample_size+1:], predicted_coeffs3)
     _,G03 = ot.emd(a, b, M3,log = True)
         #W2 ERRORS
-    cost1W,cost2W = G01['cost']**(1/2),G02['cost']**(1/2)
+    cost1W = G01['cost']**(1/2)
     cost3W = G03['cost']**(1/2)
 
     cost1L = np.mean((net1coeffs[:-1]-coeffs[sample_size+1:])**2)**(1/2)
-    cost2L = np.mean((net2coeffs[:-1]-coeffs[sample_size+1:])**2)**(1/2)
     cost3L = np.mean((net3coeffs[:-1]-coeffs[sample_size+1:])**2)**(1/2)
 
 
-    print('COSTS (matrix, measure, pointwise W2; matrix, measure, pointwise RMSE):',
-          cost1W, cost2W, cost3W, cost1L, cost2L, cost3L)
+    print('COSTS (matrix, pointwise W2; matrix, pointwise RMSE):',
+          cost1W, cost3W, cost1L, cost3L)
 
 
     reconstructed1 = Reconstruct_POD(modes,predicted_coeffs,mean) #this is how you reconstruct the full state based on coeffs 
     remapped1 = Remap(reconstructed1)
-    reconstructed2 = Reconstruct_POD(modes,predicted_coeffs2,mean)
-    remapped2 = Remap(reconstructed2)
     reconstructed3 = Reconstruct_POD(modes,predicted_coeffs3,mean)
     remapped3 = Remap(reconstructed3)
 
@@ -559,7 +455,6 @@ for trial_index, seed in enumerate(TRIAL_SEEDS):
     # Store each trial separately; a plotting file can average maps/metrics over seeds.
     for method, predicted, one_step, w2_error, rmse_error, predicted_map in (
             ("column_ot", predicted_coeffs, net1coeffs, cost1W, cost1L, remapped1),
-            ("measure", predicted_coeffs2, net2coeffs, cost2W, cost2L, remapped2),
             ("pointwise", predicted_coeffs3, net3coeffs, cost3W, cost3L, remapped3)):
         trial["methods"][method].update({
             "predicted_coeffs": predicted,
@@ -579,7 +474,6 @@ for trial_index, seed in enumerate(TRIAL_SEEDS):
             coeff_idx = i
             ax.plot(coeffs[sample_size+1:sample_size+51, coeff_idx], ".-", label="Ground Truth", c="black")
             ax.plot(predicted_coeffs[:50, coeff_idx], ".-", label="Matrix Matching")
-            ax.plot(predicted_coeffs2[:50, coeff_idx], ".-", label="Measure Matching")
             ax.plot(predicted_coeffs3[:50, coeff_idx], ".-", label="Pointwise Matching")
             ax.set_ylabel(ylabels[i])
             if i == 0:
@@ -599,32 +493,27 @@ for trial_index, seed in enumerate(TRIAL_SEEDS):
         lat_min, lat_max = -90, 90
         extent = [lon_min, lon_max, lat_min, lat_max]
 
-        fig, axes = plt.subplots(1, 3, figsize=(15, 4), dpi=300,
-                                 gridspec_kw={'width_ratios': [1, 1, 1], 'wspace': 0.1})
+        fig, axes = plt.subplots(1, 2, figsize=(10, 4), dpi=300,
+                                 gridspec_kw={'width_ratios': [1, 1], 'wspace': 0.1})
+        vmax = max(float(np.max(np.mean(abs(remapped - prediction), axis=0)))
+                   for prediction in (remapped1, remapped3))
 
         # First image
         im1 = axes[0].imshow(np.mean(abs(remapped - remapped1), axis=0),
-                             origin='lower',  extent=extent,vmin=0, vmax=np.max(np.mean(abs(remapped - remapped2), axis=0))/2,cmap='plasma')
+                             origin='lower',  extent=extent,vmin=0, vmax=vmax,cmap='plasma')
         axes[0].set_title("Markov Matrix Matching")#XXX Matching
         axes[0].set_xlabel("Longitude")
         axes[0].set_ylabel("Latitude")
 
         # Second image
-        im2 = axes[1].imshow(np.mean(abs(remapped - remapped2), axis=0),
-                             origin='lower',  extent=extent,vmin=0, vmax=np.max(np.mean(abs(remapped - remapped2), axis=0))/2,cmap='plasma')
-        axes[1].set_title("Invariant Measure Matching")
+        im3 = axes[1].imshow(np.mean(abs(remapped - remapped3), axis=0),
+                             origin='lower', extent=extent,vmin=0, vmax=vmax,cmap='plasma')
+        axes[1].set_title("Pointwise Matching")
         axes[1].set_xlabel("Longitude")
-        #axes[1].set_ylabel("Latitude")
-
-        # Third image
-        im3 = axes[2].imshow(np.mean(abs(remapped - remapped3), axis=0),
-                             origin='lower', extent=extent,vmin=0, vmax=np.max(np.mean(abs(remapped - remapped2), axis=0))/2,cmap='plasma')
-        axes[2].set_title("Pointwise Matching")
-        axes[2].set_xlabel("Longitude")
 
         # Add an axis for the colorbar beside the last plot
         cbar_ax = fig.add_axes([0.92, 0.25, 0.015, 0.5])  # [left, bottom, width, height]
-        cbar = fig.colorbar(im2, cax=cbar_ax)
+        cbar = fig.colorbar(im1, cax=cbar_ax)
         cbar.set_label("Mean Absolute Difference")
 
         plt.tight_layout(rect=[0, 0, 0.9, 1])  # Leave room on the right for colorbar
