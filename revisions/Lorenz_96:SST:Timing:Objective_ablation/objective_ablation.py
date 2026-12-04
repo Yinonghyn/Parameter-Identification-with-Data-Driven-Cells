@@ -15,7 +15,7 @@ import traceback
 
 
 # Study settings. Both schemes receive identical seeds at each noise level.
-NOISE_LEVELS = [0,0.25, 0.5,0.75,1,1.25]
+NOISE_LEVELS = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2.0]
 TRAINING_SEEDS = [100000, 100001, 100002, 100003, 100004]
 OT_GEOMETRIES = ["centroids", "kmeans"]
 MATCHING_LOSSES = ["full_ot", "column_ot", "frobenius", "pointwise"]
@@ -24,7 +24,7 @@ WEIGHT_FUNCTION = "softplus"
 SLOPE = 0.5  # Inverse smoothing width (epsilon = 1/SLOPE = 2).
 STOPPING_CRITERION = "tol"  # "steps" or "tol".
 N_ITERS = 50000
-LOSS_TOL = 0.025
+LOSS_TOL = 0.05
 STOPPING_CHECK_EVERY = 500
 TRAJECTORY_LENGTH = 100000
 SAMPLE_SIZE = 1000
@@ -36,7 +36,7 @@ W2_SAMPLE_SIZE = 5000
 W2_SAMPLING_SEED = 42
 W2_NUM_ITER_MAX = 1000000
 PRINT_EVERY = 100
-OUTPUT_PICKLE = "objective_ablation_results/matching_loss_noise_sweep3.pkl"
+OUTPUT_PICKLE = "objective_ablation_results/matching_loss_noise_sweep2.pkl"
 
 
 def save_checkpoint(path, study):
