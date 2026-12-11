@@ -1,14 +1,18 @@
-"""Benchmark uniform-grid finite-volume stationary measures of Lorenz-96.
+"""Benchmark uniform-grid finite-volume stationary measures of Langevin dynamics.
 
-Run: python lorenz96_finite_volume.py [--no-plots]
+Run: python OU_finite_volume.py [--no-plots]
 For inline figures in IPython/Jupyter, use %matplotlib inline and then
 %run lorenz96_finite_volume.py in the same kernel.
 Adapted from RHS_Matrix2 and FWD in the upstream example.ipynb:
 https://github.com/jrbotvinick/Learning-Dynamics-on-Invariant-Measures/blob/9fbd5bfd6007e2958d711f1542cc1e7cea252fe9/example.ipynb
 
-The stochastic model is dX = b_L96(X) dt + sqrt(2D) dW, with independent
-Brownian forcing in each coordinate and reflecting walls. The stationary
-Fokker–Planck solve optionally adds uniform teleportation per Markov step.
+The stochastic model is dX = -(X - MEAN) dt + sqrt(2D) dW, with independent
+Brownian forcing in each coordinate. Its whole-space invariant law is
+N(MEAN * ones(d), D * I); the defaults give the standard Gaussian in 2D and 3D.
+The finite domain has reflecting walls, so its continuum invariant density is
+the Gaussian conditioned on that box. The upwind finite-volume cell masses
+approximate this density. Teleportation is disabled by default; enabling it
+changes the invariant law by adding uniform resets per Markov step.
 The stationary cell masses include boundary cells. The upstream fitting objective separately
 masks boundary cells after its solve. Its provisional dt cancels in the
 stability rescaling and hence does not appear here.
@@ -31,17 +35,17 @@ from threadpoolctl import threadpool_limits
 # the cost of adding a dimension at fixed grid spacing.
 DIMENSIONS = (2, 3)
 CELLS_PER_AXIS = (20,30,40)
-DOMAIN = (6.0, 10.0)       # Outer faces on every axis.
-FORCING = 8.0
-DIFFUSION = 0.05           # D in D * Laplacian(rho), upstream example value.
-TELEPORTATION = 1e-8       # Upstream reset probability. Set to 0 for diffusion alone.
+DOMAIN = (-5.0, 5.0)      # Reflecting outer faces; five standard deviations by default.
+MEAN = 0.0               # Equilibrium mean in every coordinate.
+DIFFUSION = 1.0          # D in D * Laplacian(rho); invariant covariance is D * I.
+TELEPORTATION = 0.0      # Keep zero for the Gaussian invariant density.
 CFL_FRACTION = 0.5         # Upstream uses half the largest admissible step.
 REPEATS = 5                # Fresh process per trial; sample SD uses ddof=1.
 SOLVER_THREADS = 1
-MAKE_PLOTS = False          # --no-plots also disables figure creation.
+MAKE_PLOTS = True          # --no-plots also disables figure creation.
 PRINT_CELL_MASSES = False  # Also print every grid edge and cell probability.
 SAVE_OUTPUTS = False       # Optionally write CSV, NPZ, and figures as well.
-OUTPUT_DIR = Path(__file__).resolve().parent / "lorenz96_finite_volume_results"
+OUTPUT_DIR = Path(__file__).resolve().parent / "langevin_finite_volume_results"
 FIGURE_DPI = 300
 COLORMAP = "viridis"
 
@@ -55,8 +59,7 @@ def assemble_generator(dim, centers, edges, spacing):
         coordinates = [centers] * dim
         coordinates[axis] = edges[1:-1]
         x = np.meshgrid(*coordinates, indexing="ij", sparse=True)
-        velocity = ((x[(axis + 1) % dim] - x[(axis - 2) % dim]) * x[(axis - 1) % dim]
-                    - x[axis] + FORCING)
+        velocity = MEAN - x[axis]
         left = np.take(ids, np.arange(len(centers) - 1), axis=axis)
         right = np.take(ids, np.arange(1, len(centers)), axis=axis)
         forward = np.maximum(velocity, 0) / spacing + DIFFUSION / spacing**2
@@ -88,7 +91,7 @@ def solve_case(case):
         else:
             # Positive diffusion gives a unique stationary law. Fix its scale
             # at the cell closest to the deterministic equilibrium, then normalize.
-            center_index = np.argmin(abs(centers - FORCING))
+            center_index = np.argmin(abs(centers - MEAN))
             anchor = np.ravel_multi_index((center_index,) * dim, (n,) * dim)
             keep = np.arange(cells) != anchor
             mass = np.ones(cells)
@@ -135,7 +138,7 @@ def plot_measures(measures):
         row[0].set_ylabel(f"{dim}D\n$x_2$")
         fig.colorbar(image, ax=list(row), shrink=0.78,
                      label="Density" if dim == 2 else "Marginal density")
-    fig.suptitle(f"Stochastically forced Lorenz-96 ($D={DIFFUSION:g}$)")
+    fig.suptitle(f"Langevin stationary densities ($D={DIFFUSION:g}$)")
     if SAVE_OUTPUTS:
         for extension in ("pdf", "png"):
             fig.savefig(OUTPUT_DIR / f"stationary_measures.{extension}", dpi=FIGURE_DPI)
@@ -177,19 +180,20 @@ def main():
     args = parser.parse_args()
     if (not DIMENSIONS or not set(DIMENSIONS) <= {2, 3} or not CELLS_PER_AXIS
             or any(not isinstance(n, int) or n < 2 for n in CELLS_PER_AXIS)
-            or not np.isfinite([*DOMAIN, FORCING, DIFFUSION]).all()
-            or DOMAIN[0] >= DOMAIN[1] or DIFFUSION < 0 or not 0 <= TELEPORTATION < 1
-            or (DIFFUSION == 0 and TELEPORTATION == 0)
+            or not np.isfinite([*DOMAIN, MEAN, DIFFUSION]).all()
+            or DOMAIN[0] >= DOMAIN[1] or DIFFUSION <= 0 or not 0 <= TELEPORTATION < 1
             or not 0 < CFL_FRACTION <= 1 or REPEATS < 1 or SOLVER_THREADS < 1):
         raise ValueError("Check the grid, PDE, regularization, and benchmark settings above.")
     if SAVE_OUTPUTS:
         OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     rows, measures = [], {}
     jobs = [(dim, n) for dim in DIMENSIONS for n in CELLS_PER_AXIS]
-    print(f"Lorenz-96  F={FORCING:g}  domain={DOMAIN}  D={DIFFUSION:g}  "
+    print(f"Langevin (Ornstein-Uhlenbeck)  mean={MEAN:g}  domain={DOMAIN}  D={DIFFUSION:g}  "
           f"noise amplitude={np.sqrt(2 * DIFFUSION):g}  teleportation={TELEPORTATION:g}  "
           f"CFL={CFL_FRACTION:g}\nMean ± sample SD across {REPEATS} trial(s), "
           f"{SOLVER_THREADS} solver thread(s). Memory is peak process RSS.")
+    print("Reflecting boundaries: Gaussian invariant density conditioned on the domain"
+          if TELEPORTATION == 0 else "Uniform resets modify the Gaussian invariant density.")
     print(f"{'d':>2} {'cells/axis':>10} {'cells':>8} {'time (s)':>23} {'peak (MB)':>18} "
           f"{'Markov step':>12} {'total mass':>12} {'min mass':>12} {'L1 residual':>12}")
     # Small timing cases would otherwise inherit memory from earlier, larger solves.
@@ -208,7 +212,7 @@ def main():
                 "mean_peak_process_mb": float(np.mean(peaks)),
                 "sd_peak_process_mb": float(np.std(peaks, ddof=1)) if REPEATS > 1 else None,
                 "repeats": REPEATS, "solver_threads": SOLVER_THREADS,
-                "lower": DOMAIN[0], "upper": DOMAIN[1], "forcing": FORCING, "diffusion": DIFFUSION,
+                "lower": DOMAIN[0], "upper": DOMAIN[1], "mean": MEAN, "diffusion": DIFFUSION,
                 "noise_amplitude": np.sqrt(2 * DIFFUSION), "teleportation": TELEPORTATION,
                 "cfl_fraction": CFL_FRACTION, "markov_step": dt, "stationary_residual_l1": residual,
             }
