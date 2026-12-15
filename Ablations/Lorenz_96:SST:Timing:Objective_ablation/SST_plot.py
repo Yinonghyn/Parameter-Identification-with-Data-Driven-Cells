@@ -1,7 +1,8 @@
 """Two R2.11 figures: best-W2 forecasts and POD-reduced SST prediction errors.
 
 Set INPUT_PICKLE or pass a pickle path. Each method independently uses the
-trial with the lowest testing POD distribution W2 error. Heatmaps and SST statistics compare
+trial with the lowest POD W2 over the forecast months after initialization.
+Heatmaps and SST statistics compare
 reconstructed predictions with the POD-reconstructed reference in SST space,
 with heatmaps pooling one-month-ahead squared errors over all test targets
 and completed trials. POD truncation
@@ -54,7 +55,7 @@ GRID_ALPHA = 0.25
 LEGEND_COLUMNS = 4
 LEGEND_FONT_SIZE = 11
 LEGEND_LOCATION = 'upper center'
-LEGEND_ANCHOR = (0.5, 0.995)  # Figure coordinates; shared legend above the panels.
+LEGEND_ANCHOR = (0.5, 0.94)  # Figure coordinates; shared legend above the panels.
 LEGEND_FRAME = False
 FORECAST_LAYOUT_PAD = 1.1
 FORECAST_PANEL_PAD = 0.5
@@ -74,6 +75,23 @@ HEATMAP_XTICKS = (-180, -90, 0, 90, 180)
 HEATMAP_YTICKS = (-60, 0, 60)
 
 
+def rollout_w2(reference, predicted):
+    """Empirical POD W2 on common forecast months, excluding test month zero."""
+    reference = np.asarray(reference, dtype=np.float64)
+    predicted = np.asarray(predicted, dtype=np.float64)
+    if reference.ndim != 2 or reference.shape != predicted.shape or len(reference) < 2:
+        raise ValueError('POD series must match and include at least one forecast after initialization.')
+    if not np.isfinite(reference[1:]).all() or not np.isfinite(predicted[1:]).all():
+        raise ValueError('Nonfinite forecast or reference POD coefficients.')
+    n = len(reference) - 1
+    masses = np.full(n, 1.0 / n)
+    cost = ot.dist(reference[1:], predicted[1:], metric='sqeuclidean')
+    value, log = ot.emd2(masses, masses, cost, log=True)
+    if log.get('warning') is not None or not np.isfinite(value):
+        raise RuntimeError(f'POD rollout W2 failed: {log.get("warning")}')
+    return float(np.sqrt(max(value, 0.0)))
+
+
 def load_results(path=None):
     root = Path(__file__).resolve().parent
     paths = [root / path] if path is not None else [root / 'SST_results' / 'sst_trials.pkl']
@@ -83,6 +101,12 @@ def load_results(path=None):
         trials = [t for t in study['trials'] if t.get('complete')
                   and all(m in t['methods'] for m in METHODS if m != 'climatology')]
         if trials:
+            # Old checkpoints included the observed initial state in the stored W2.
+            for trial in trials:
+                for result in trial['methods'].values():
+                    if 'predicted_coeffs' in result:
+                        result['w2'] = rollout_w2(study['reference']['test_coeffs'],
+                                                  result['predicted_coeffs'])
             return candidate, study, trials
     raise ValueError('No completed trials found.')
 
@@ -101,7 +125,6 @@ def add_climatology(study, trials):
     if len(months) != len(coeffs) or len(test_indices) != len(reference):
         raise ValueError('Dataset dates do not match the saved SST series.')
     training_months, test_months = months[:train_count], months[test_indices]
-    masses = np.ones(len(reference)) / len(reference)
     for trial in trials:
         noisy = np.asarray(trial['noisy_training_coeffs'])
         if noisy.shape != (train_count, reference.shape[1]) or not np.isfinite(noisy).all():
@@ -111,15 +134,11 @@ def add_climatology(study, trials):
         means = np.stack([noisy[training_months == month].mean(axis=0)
                           for month in range(1, 13)])
         predicted = means[test_months - 1]
-        cost = ot.dist(reference.astype(float), predicted.astype(float), metric='sqeuclidean')
-        value, log = ot.emd2(masses, masses, cost, log=True)
-        if log.get('warning') is not None or not np.isfinite(value):
-            raise RuntimeError(f'Climatology W2 failed: {log.get("warning")}')
         trial['methods']['climatology'] = {
             'monthly_means': means, 'predicted_coeffs': predicted,
             'one_step_coeffs': predicted.copy(),
             'one_step_rmse': float(np.sqrt(np.mean((predicted-reference)**2))),
-            'w2': float(np.sqrt(max(value, 0.0)))}
+            'w2': rollout_w2(reference, predicted)}
 
 
 def load_sst_coordinates(study):
@@ -267,8 +286,8 @@ def main(path=None, show=SHOW_PLOTS):
               'it excludes POD truncation error and pools squared errors equally over test times '
               'and ocean pixels, without area weighting.')
         print('Climatology: monthly means fitted only to each trial\'s noisy training POD coefficients.')
-        print('Climatology predicts by target calendar month, including the first plotted month; '
-              'neural autonomous forecasts include their shared observed initial state.')
+        print(f'POD W2 uses the same {len(reference)-1} forecast months for every method, '
+              'excluding the first test month used for neural initialization.')
         for method, label in METHODS.items():
             print(f'\n{label}:')
             metrics = {
