@@ -23,7 +23,7 @@ MATCHING_LOSSES = ["full_ot", "column_ot", "frobenius", "pointwise"]
 WEIGHT_FUNCTION = "softplus"
 SLOPE = 0.5  # Inverse smoothing width (epsilon = 1/SLOPE = 2).
 STOPPING_CRITERION = "tol"  # "steps" or "tol".
-N_ITERS = 50000
+N_ITERS = 20000
 LOSS_TOL = 0.05
 STOPPING_CHECK_EVERY = 500
 TRAJECTORY_LENGTH = 100000
