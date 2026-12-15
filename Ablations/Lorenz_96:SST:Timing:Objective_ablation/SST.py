@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 
 import os
 from IPython.display import Image, HTML
+from SST_plot import rollout_w2
 
 ############# Import dataset and split into train/test sets
 ############# The following dataset can be downloaded from "https://psl.noaa.gov/thredds/catalog/Datasets/noaa.oisst.v2/new/catalog.html"
@@ -201,7 +202,7 @@ results = {
                   "modes": modes, "mean": mean, "mask": mask},
     "definitions": {
         "loss_curve": "Full-data loss after loss_iterations Adam updates, including initial and final states.",
-        "w2": "W2 between empirical autonomous forecast and reference distributions in unscaled POD coordinates.",
+        "w2": "Empirical W2 in unscaled POD coordinates over all test months after initialization.",
         "one_step_rmse": "RMSE across test transitions and POD components, using observed source states and unscaled POD coordinates.",
         "sst_mae_map": "Per-pixel time mean absolute error of one autonomous forecast against the POD-reconstructed reference; includes shared initial state.",
         "noise": "Independent Gaussian noise in unscaled POD coordinates; std is noise_level times each clean training mode std. One noisy sequence and scaler shared by all methods within a trial. Test data remain clean.",
@@ -425,14 +426,9 @@ for trial_index, seed in enumerate(TRIAL_SEEDS):
     net3coeffs = scaler.inverse_transform(rollout(net3,torch.tensor(scaler.transform(coeffs[sample_size:]),dtype = torch.float)).detach().numpy())
 
 
-    a, b = np.ones((len(coeffs)-sample_size-1,)) / (len(coeffs)-sample_size-1), np.ones((len(coeffs)-sample_size-1,)) / (len(coeffs)-sample_size-1)
-    M1 = ot.dist(coeffs[sample_size+1:], predicted_coeffs)
-    _,G01 = ot.emd(a, b, M1,log = True)
-    M3 = ot.dist(coeffs[sample_size+1:], predicted_coeffs3)
-    _,G03 = ot.emd(a, b, M3,log = True)
-        #W2 ERRORS
-    cost1W = G01['cost']**(1/2)
-    cost3W = G03['cost']**(1/2)
+    test_coeffs = results["reference"]["test_coeffs"]
+    cost1W = rollout_w2(test_coeffs, predicted_coeffs)
+    cost3W = rollout_w2(test_coeffs, predicted_coeffs3)
 
     cost1L = np.mean((net1coeffs[:-1]-coeffs[sample_size+1:])**2)**(1/2)
     cost3L = np.mean((net3coeffs[:-1]-coeffs[sample_size+1:])**2)**(1/2)
