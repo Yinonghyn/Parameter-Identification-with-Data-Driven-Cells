@@ -415,7 +415,7 @@ def run_experiment(mode, methods):
                       and np.isfinite(r["results"][key])
                       and (key != "W2_error" or r["results"]["W2_converged"])]
             mean = np.mean(values) if values else np.nan
-            sd = np.std(values, ddof=1) if len(values) > 1 else np.nan
+            sd = np.std(values) if values else np.nan
             print(f"  {label}: {mean:.6g} ± {sd:.6g} "
                   f"({len(values)}/{len(TRAINING_SEEDS)} runs)")
 
