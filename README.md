@@ -16,7 +16,6 @@ Figure 5 uses invariant measure matching and Figure 8 uses matrix matching.
 | Figure | Experiment | Files |
 |---|---|---|
 | 1–2 | Lorenz-63 cell weights and transition matrices | [weight_Lorenz63.ipynb](https://github.com/Yinonghyn/Parameter-Identification-with-Data-Driven-Cells/blob/101e4990cec5870972ac06fbac7046e119e097da/weight_Lorenz63.ipynb) (archived) |
-| 3 | Transformed Arnold cat map | Code not included |
 | 4 | Cell counts on uniform and adaptive meshes | [cell_counts.py](https://github.com/Yinonghyn/Parameter-Identification-with-Data-Driven-Cells/blob/main/Synthetic%20Experiments/cell_counts.py) → [plot_cell_counts.py](https://github.com/Yinonghyn/Parameter-Identification-with-Data-Driven-Cells/blob/main/Synthetic%20Experiments/plot_cell_counts.py) |
 | 5a, 8a | Lorenz-63, clean data | [Plot-Clean_L63.ipynb](https://github.com/Yinonghyn/Parameter-Identification-with-Data-Driven-Cells/blob/main/Synthetic%20Experiments/Noise-free%20Benchmark/Plot-Clean_L63.ipynb) |
 | 5b, 8b | Lorenz-96, clean data | [Plot-Clean_L96.ipynb](https://github.com/Yinonghyn/Parameter-Identification-with-Data-Driven-Cells/blob/main/Synthetic%20Experiments/Noise-free%20Benchmark/Plot-Clean_L96.ipynb) |
