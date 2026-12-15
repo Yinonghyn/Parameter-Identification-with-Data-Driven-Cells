@@ -9,8 +9,6 @@ This repository contains the Python code for the paper. We use k-means clusterin
 - **[Synthetic Experiments](https://github.com/Yinonghyn/Parameter-Identification-with-Data-Driven-Cells/tree/main/Synthetic%20Experiments)** covers mesh benchmarks and Lorenz experiments with [clean data](https://github.com/Yinonghyn/Parameter-Identification-with-Data-Driven-Cells/tree/main/Synthetic%20Experiments/Noise-free%20Benchmark), [comparisons with SINDy](https://github.com/Yinonghyn/Parameter-Identification-with-Data-Driven-Cells/tree/main/Synthetic%20Experiments/Comparison%20with%20Pointwise%20and%20SINDy), and [error estimates](https://github.com/Yinonghyn/Parameter-Identification-with-Data-Driven-Cells/tree/main/Synthetic%20Experiments/Error%20Computation).
 - **[Ablations](https://github.com/Yinonghyn/Parameter-Identification-with-Data-Driven-Cells/tree/main/Ablations)** compares [training objectives and runtimes](https://github.com/Yinonghyn/Parameter-Identification-with-Data-Driven-Cells/tree/main/Ablations/Lorenz_96%3ASST%3ATiming%3AObjective_ablation) and tests how mesh choice and ε affect Lorenz-63 reconstruction.
 - **[Sea Surface Temperature](https://github.com/Yinonghyn/Parameter-Identification-with-Data-Driven-Cells/tree/main/Sea%20Surface%20Temperature)** compares matrix matching, pointwise matching, and seasonal climatology on NOAA data.
-- **[Old Experiments](https://github.com/Yinonghyn/Parameter-Identification-with-Data-Driven-Cells/tree/main/Old%20Experiments)** archives earlier Lorenz-63 notebooks.
-
 ## Figures
 
 Figure 5 uses invariant measure matching and Figure 8 uses matrix matching.
